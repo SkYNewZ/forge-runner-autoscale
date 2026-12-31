@@ -238,6 +238,7 @@ section {
   display: block;
   font-weight: 550;
   font-size: 21px;
+  white-space: nowrap;
 }
 .buttons button:first-child {
   flex: 1;

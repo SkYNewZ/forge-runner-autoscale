@@ -1,8 +1,8 @@
 # Forge Runner Autoscale
 
-**Give your CI queue extra runners for the night.** Choose an end time, a machine type and a budget. When jobs wait too long, the controller starts temporary Linux runners on Hetzner Cloud. At closing time, it lets running jobs finish before deleting their servers.
+**Give your CI queue extra runners for the night.** Choose an end time, a machine type and a budget. When jobs wait too long, the controller starts temporary Linux runners on Hetzner Cloud or UpCloud. At closing time, it lets running jobs finish before deleting their servers.
 
-[Try the demo](#try-the-demo) · [Deploy on ARM64](deploy/README.md) · [Forge API](docs/forge.md) · [Hetzner settings](docs/hetzner.md)
+[Try the demo](#try-the-demo) · [Deploy on ARM64](deploy/README.md) · [Forge API](docs/forge.md) · [Hetzner settings](docs/hetzner.md) · [UpCloud settings](docs/upcloud.md)
 
 ![Demo dashboard showing four queued jobs, two active runners, the scaling window and estimated costs](docs/dashboard.png)
 
@@ -26,7 +26,7 @@ Open [localhost:8080](http://127.0.0.1:8080). The French dashboard uses simulate
 
 ## Run it for real
 
-The Go binary includes the dashboard. The [deployment guide (French)](deploy/README.md) uses Docker Compose on a Raspberry Pi with private HTTPS through Tailscale. You need a compatible [Forge runner automation API](docs/forge.md), its bootstrap script and a [Hetzner Cloud project](docs/hetzner.md). Start in `observe` mode to preview decisions before switching to `live`.
+The Go binary includes the dashboard. The [deployment guide (French)](deploy/README.md) uses Docker Compose on a Raspberry Pi with private HTTPS through Tailscale. You need a compatible [Forge runner automation API](docs/forge.md), its bootstrap script and a [Hetzner Cloud project](docs/hetzner.md) or an [UpCloud account](docs/upcloud.md). Start in `observe` mode to preview decisions before switching to `live`.
 
 > [!IMPORTANT]
 > The window budget limits new launches. Jobs can run past closing time, and each started hour counts toward the estimate. By default, the last temporary runner stays registered and billable to protect queued jobs. Only set `FORGE_PERMANENT_RUNNER_GUARANTEED=true` if a permanent runner always remains registered.

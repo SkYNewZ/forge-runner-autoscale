@@ -134,18 +134,21 @@ func (h *hetzner) Prices(ctx context.Context) (map[string]int64, error) {
 	return out, nil
 }
 
-func micro(gross string) (int64, error) {
-	r, ok := new(big.Rat).SetString(gross)
+func micro(gross string) (int64, error) { return scaled(gross, microPerEuro) }
+
+// scaled multiplies a decimal price by factor and rounds up.
+func scaled(price string, factor int64) (int64, error) {
+	r, ok := new(big.Rat).SetString(price)
 	if !ok || r.Sign() < 0 {
-		return 0, fmt.Errorf("bad price %q", gross)
+		return 0, fmt.Errorf("bad price %q", price)
 	}
-	r.Mul(r, big.NewRat(microPerEuro, 1))
+	r.Mul(r, big.NewRat(factor, 1))
 	q, m := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
 	if m.Sign() > 0 {
 		q.Add(q, big.NewInt(1))
 	}
 	if !q.IsInt64() {
-		return 0, fmt.Errorf("price %q out of range", gross)
+		return 0, fmt.Errorf("price %q out of range", price)
 	}
 	return q.Int64(), nil
 }

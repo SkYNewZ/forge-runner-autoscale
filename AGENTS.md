@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Semi-automatic autoscaler for the forge's CI runners: it watches the forge job queue and, inside a window the admin opens by hand, creates and deletes temporary Hetzner Cloud runners. Independent of the forge itself; runs on a Raspberry Pi (ARM64) behind its own Tailscale node.
+Semi-automatic autoscaler for the forge's CI runners: it watches the forge job queue and, inside a window the admin opens by hand, creates and deletes temporary Hetzner Cloud or UpCloud runners. Independent of the forge itself; runs on a Raspberry Pi (ARM64) behind its own Tailscale node.
 
 If `.local/SESSION.md` exists, read it for private operator context. Keep it out of commits, build contexts and public messages.
 
@@ -15,7 +15,7 @@ If `.local/SESSION.md` exists, read it for private operator context. Keep it out
 
 - `cmd/autoscale`: entry point; embeds `internal/web` and serves it on `127.0.0.1:8080`.
 - `internal/control`: decision engine, persisted state, admin commands.
-- `internal/driver`: Forge API and Hetzner Cloud clients behind interfaces in `types.go`; `demo.go` holds fakes.
+- `internal/driver`: Forge API, Hetzner Cloud and UpCloud clients behind interfaces in `types.go`; `demo.go` holds fakes.
 - `internal/web`: embedded UI assets.
 - `deploy/`: Tailscale Serve config, env templates, operator guide (`deploy/README.md`, French).
 - `docs/`: design notes.

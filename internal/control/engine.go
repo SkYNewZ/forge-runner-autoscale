@@ -14,7 +14,8 @@ import (
 
 type View struct {
 	State
-	Prices                  map[string]int64
+	Prices                  map[string]map[string]int64
+	Provider                string
 	Queue                   driver.Queue
 	QueueAt                 time.Time
 	Mode, Warning, Decision string
@@ -22,24 +23,41 @@ type View struct {
 }
 type Engine struct {
 	View
-	cloud  driver.Cloud
+	clouds map[string]driver.Cloud
 	forge  driver.Forge
 	path   string
 	notify func(string)
 }
 
-func New(mode, dir string, c driver.Cloud, f driver.Forge, notify func(string)) (*Engine, error) {
+// Two silent providers must leave the 50 s tick enough time to retire the runners of a healthy one.
+const providerTimeout = 8 * time.Second
+
+// New runs the window on provider. Manual runners may use any of the clouds.
+func New(mode, dir, provider string, clouds map[string]driver.Cloud, f driver.Forge, notify func(string)) (*Engine, error) {
 	if mode != "demo" && mode != "live" && mode != "observe" {
 		return nil, errors.New("invalid mode")
 	}
-	e := &Engine{cloud: c, forge: f, notify: notify}
+	if clouds[provider] == nil {
+		return nil, fmt.Errorf("provider %q is not configured", provider)
+	}
+	e := &Engine{clouds: clouds, forge: f, notify: notify}
 	e.Mode = mode
+	e.Provider = provider
 	if dir != "" {
 		e.path = filepath.Join(dir, mode+".json")
 	}
 	s, err := load(e.path)
+	if err != nil {
+		return nil, err
+	}
 	e.State = s
-	return e, err
+	// Without its driver a billed machine could never be deleted.
+	for _, r := range s.Active {
+		if clouds[r.Provider] == nil {
+			return nil, fmt.Errorf("runner %s is still active at %s: configure that provider until it is retired", r.Name, r.Provider)
+		}
+	}
+	return e, nil
 }
 func (e *Engine) persist() error {
 	if err := save(e.path, e.State); err != nil {
@@ -53,9 +71,9 @@ func (e *Engine) announce(msg string) {
 		e.notify(msg)
 	}
 }
-func (e *Engine) launch(ctx context.Context, kind string, duration time.Duration) error {
+func (e *Engine) launch(ctx context.Context, provider, kind string, duration time.Duration) error {
 	manual := duration > 0
-	rate := e.Prices[kind]
+	rate := e.Prices[provider][kind]
 	if err := e.allow(e.Now, rate, manual); err != nil {
 		return err
 	}
@@ -70,7 +88,7 @@ func (e *Engine) launch(ctx context.Context, kind string, duration time.Duration
 	if e.Mode == "live" && !manual && time.Until(e.Window.End) < time.Minute {
 		return errors.New("authorization expired")
 	}
-	r := Lease{Machine: driver.Machine{Name: name, Created: e.Now, Type: kind}, Phase: Pending, Rate: rate, Deadline: e.Now.Add(duration)}
+	r := Lease{Machine: driver.Machine{Name: name, Created: e.Now, Type: kind}, Provider: provider, Phase: Pending, Rate: rate, Deadline: e.Now.Add(duration)}
 	if !manual {
 		r.Window = e.Window.ID
 		r.Deadline = e.Window.End
@@ -82,7 +100,7 @@ func (e *Engine) launch(ctx context.Context, kind string, duration time.Duration
 	if err = e.persist(); err != nil {
 		return err
 	}
-	m, err := e.cloud.Create(ctx, name, kind, data)
+	m, err := e.clouds[provider].Create(ctx, name, kind, data)
 	if err != nil {
 		return err
 	}
@@ -178,7 +196,7 @@ func (e *Engine) reconcile(ctx context.Context, r *Lease, m driver.Machine, j dr
 		}
 	}
 	if online && !r.Period && m.ID != "" {
-		err := e.forge.Open(ctx, "hcloud-"+r.ID, r.Name, r.Rate)
+		err := e.forge.Open(ctx, r.period(), r.Name, r.Rate)
 		if err != nil && r.Phase != Draining {
 			return false, err
 		}
@@ -214,7 +232,7 @@ func (e *Engine) reconcile(ctx context.Context, r *Lease, m driver.Machine, j dr
 		if err := e.persist(); err != nil {
 			return false, err
 		}
-		if err := e.cloud.Delete(ctx, m); err != nil {
+		if err := e.clouds[r.Provider].Delete(ctx, m); err != nil {
 			return false, err
 		}
 		r.DeleteRequested = t
@@ -224,9 +242,9 @@ func (e *Engine) reconcile(ctx context.Context, r *Lease, m driver.Machine, j dr
 		t = r.DeleteRequested
 	}
 	cost := charge(r.Created, t, r.Rate)
-	e.History = append(e.History, Receipt{r.Name, r.Type, r.Window, r.Created, t, cost})
+	e.History = append(e.History, Receipt{r.Name, r.Type, r.Window, r.Provider, r.Created, t, cost})
 	if r.Period {
-		e.Closing = append(e.Closing, "hcloud-"+r.ID)
+		e.Closing = append(e.Closing, r.period())
 	}
 	e.announce(fmt.Sprintf("Runner retiré · %s · %.2f € estimés", r.Name, float64(cost)/1e6))
 	return true, nil
@@ -242,6 +260,25 @@ func (e *Engine) Tick(ctx context.Context, t time.Time) error {
 	}
 	return e.persist()
 }
+
+// refreshPrices fails only for the provider of the window: another one is just not offered for a manual runner.
+func (e *Engine) refreshPrices(ctx context.Context) error {
+	e.Prices = map[string]map[string]int64{}
+	var failed error
+	for provider, c := range e.clouds {
+		call, cancel := context.WithTimeout(ctx, providerTimeout)
+		prices, err := c.Prices(call)
+		cancel()
+		if err == nil {
+			e.Prices[provider] = prices
+		} else if provider == e.Provider {
+			failed = err
+		} else {
+			slog.Warn("prices unavailable", "provider", provider, "error", err)
+		}
+	}
+	return failed
+}
 func (e *Engine) step(ctx context.Context) error {
 	t := e.Now
 	q, qerr := e.forge.Queue(ctx)
@@ -250,28 +287,44 @@ func (e *Engine) step(ctx context.Context) error {
 	if qerr == nil {
 		e.QueueAt = t
 	}
-	prices, perr := e.cloud.Prices(ctx)
-	e.Prices = prices
+	perr := e.refreshPrices(ctx)
 	var problems error
 	if e.Mode != "observe" {
-		ms, err := e.cloud.List(ctx)
-		if err != nil {
-			return err
-		}
 		js, err := e.forge.Runners(ctx)
 		if err != nil {
 			return err
 		}
 		machines := map[string]driver.Machine{}
-		for _, m := range ms {
-			machines[m.Name] = m
+		unlisted := map[string]error{}
+		for provider, c := range e.clouds {
+			call, cancel := context.WithTimeout(ctx, providerTimeout)
+			ms, err := c.List(call)
+			cancel()
+			if err != nil {
+				unlisted[provider] = err
+				slog.Warn("servers unavailable", "provider", provider, "error", err)
+			}
+			for _, m := range ms {
+				// UpCloud allows two servers with one title, such as a clone made by hand.
+				if _, twin := machines[m.Name]; twin {
+					problems = errors.Join(problems, fmt.Errorf("several servers named %s, inspect provider", m.Name))
+				}
+				machines[m.Name] = m
+			}
 		}
+		// An outage matters for the window, and below for each runner it hides.
+		problems = errors.Join(problems, unlisted[e.Provider])
 		jobs := map[string]driver.Runner{}
 		for _, j := range js {
 			jobs[j.Name] = j
 		}
 		for i := len(e.Active) - 1; i >= 0; i-- {
 			name := e.Active[i].Name
+			// A machine its provider cannot list is unknown, not gone.
+			if err := unlisted[e.Active[i].Provider]; err != nil {
+				problems = errors.Join(problems, err)
+				continue
+			}
 			done, err := e.reconcile(ctx, &e.Active[i], machines[name], jobs[name], qerr == nil)
 			delete(machines, name)
 			if errors.Is(err, driver.ErrReservedRunner) {
@@ -335,7 +388,7 @@ func (e *Engine) step(ctx context.Context) error {
 			return nil
 		}
 	}
-	if err := e.allow(t, prices[w.Type], false); err != nil {
+	if err := e.allow(t, e.Prices[e.Provider][w.Type], false); err != nil {
 		e.Decision = err.Error()
 		return nil
 	}
@@ -347,5 +400,5 @@ func (e *Engine) step(ctx context.Context) error {
 		}
 		return nil
 	}
-	return e.launch(ctx, w.Type, 0)
+	return e.launch(ctx, e.Provider, w.Type, 0)
 }

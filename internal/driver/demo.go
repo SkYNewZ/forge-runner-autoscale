@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -12,9 +13,14 @@ type Demo struct {
 	Jobs          []Runner
 	Waiting       Queue
 	FinishOnDrain bool
+	Rates         map[string]int64
+	Forge         *Demo // where new machines register, itself when nil
 }
 
 func (d *Demo) Prices(context.Context) (map[string]int64, error) {
+	if d.Rates != nil {
+		return d.Rates, nil
+	}
 	return map[string]int64{"cpx32": 65000, "cpx42": 114500, "cpx52": 202500}, nil
 }
 func (d *Demo) List(context.Context) ([]Machine, error) { return d.Machines, nil }
@@ -22,7 +28,8 @@ func (d *Demo) Create(_ context.Context, name, kind, _ string) (Machine, error) 
 	n := time.Now()
 	m := Machine{strconv.FormatInt(n.UnixNano(), 10), name, kind, n}
 	d.Machines = append(d.Machines, m)
-	d.Jobs = append(d.Jobs, Runner{n.UnixNano(), name, "online", false})
+	f := cmp.Or(d.Forge, d)
+	f.Jobs = append(f.Jobs, Runner{n.UnixNano(), name, "online", false})
 	return m, nil
 }
 func (d *Demo) Delete(_ context.Context, m Machine) error {

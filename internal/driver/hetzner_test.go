@@ -26,7 +26,7 @@ type fake struct {
 	created map[string]any
 }
 
-func newFake(t *testing.T, routes map[string]string) (*hetzner, *fake) {
+func fakeAPI(t *testing.T, routes map[string]string) (string, *fake) {
 	f := &fake{t: t, routes: routes}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
@@ -41,11 +41,18 @@ func newFake(t *testing.T, routes map[string]string) (*hetzner, *fake) {
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			body = `{"error":{"code":"not_found","message":"not found"}}`
+		} else if strings.Contains(body, `"error"`) {
+			w.WriteHeader(http.StatusForbidden)
 		}
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	return newHetzner(testConfig(), hcloud.WithEndpoint(srv.URL), hcloud.WithPollOpts(hcloud.PollOpts{})), f
+	return srv.URL, f
+}
+
+func newFake(t *testing.T, routes map[string]string) (*hetzner, *fake) {
+	url, f := fakeAPI(t, routes)
+	return newHetzner(testConfig(), hcloud.WithEndpoint(url), hcloud.WithPollOpts(hcloud.PollOpts{})), f
 }
 
 func server(id int, name, owner string) string {

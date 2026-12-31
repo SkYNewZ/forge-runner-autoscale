@@ -41,17 +41,25 @@ func run() error {
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
-		providers := map[string]func() (driver.Cloud, error){"hetzner": driver.NewHetzner}
+		providers := map[string]struct {
+			token string
+			open  func() (driver.Cloud, error)
+		}{"hetzner": {"HCLOUD_TOKEN", driver.NewHetzner}, "upcloud": {"UPCLOUD_TOKEN", driver.NewUpCloud}}
 		provider := os.Getenv("PROVIDER")
 		if provider == "" {
 			provider = "hetzner"
 		}
-		if providers[provider] == nil {
-			return errors.New("unknown PROVIDER")
+		if _, ok := providers[provider]; !ok {
+			return errors.New("PROVIDER must be hetzner or upcloud")
 		}
-		cloud, err := providers[provider]()
-		if err != nil {
-			return err
+		clouds := map[string]driver.Cloud{}
+		for name, p := range providers {
+			if name != provider && os.Getenv(p.token) == "" {
+				continue
+			}
+			if clouds[name], err = p.open(); err != nil {
+				return err
+			}
 		}
 		forge, err := driver.NewForge()
 		if err != nil {
@@ -71,7 +79,7 @@ func run() error {
 				}()
 			}
 		}
-		e, err = control.New(mode, dir, cloud, forge, notify)
+		e, err = control.New(mode, dir, provider, clouds, forge, notify)
 		if err != nil {
 			return err
 		}

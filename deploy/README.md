@@ -50,8 +50,10 @@ Chemins différents : exporter `AUTOSCALE_ENV_FILE`, `TAILSCALE_ENV_FILE`, `BOOT
 | `FORGE_PERMANENT_RUNNER_GUARANTEED` | non | `false` garde un temporaire facturé. `true` autorise le retrait du dernier temporaire si vous garantissez un permanent inscrit. |
 | File et statistiques des jobs | automatique | `GET /_runner/automation/queue`, avec `FORGE_TOKEN` |
 | `FORGE_REGISTRY_HOST` | oui | Hôte du registre (nom seul) |
-| `HCLOUD_TOKEN` | oui | Jeton API Hetzner Cloud |
-| `PROVIDER` | non | `hetzner` par défaut |
+| `HCLOUD_TOKEN` | si Hetzner | Jeton API Hetzner Cloud. Vide, Hetzner est désactivé, sauf si `PROVIDER=hetzner`. |
+| `UPCLOUD_TOKEN` | si UpCloud | Jeton API UpCloud. Vide, UpCloud est désactivé, sauf si `PROVIDER=upcloud`. |
+| `UPCLOUD_ZONE`, `UPCLOUD_OWNER`, `UPCLOUD_PLANS`, `UPCLOUD_SSH_KEY`, `UPCLOUD_VAT_PERCENT`, `UPCLOUD_TEMPLATE` | voir code | Paramètres des serveurs créés, voir `docs/upcloud.md` |
+| `PROVIDER` | non | Fournisseur des runners de la fenêtre : `hetzner` (défaut) ou `upcloud`. Un runner à la demande choisit le sien dans l’interface. |
 | `PUSHOVER_TOKEN`, `PUSHOVER_USER` | non | Jeton de l’application et clé utilisateur, ensemble |
 | `HETZNER_LOCATION`, `HETZNER_OWNER`, `HETZNER_FIREWALL`, `HETZNER_SSH_KEY`, `HETZNER_IMAGE`, `HETZNER_SERVER_TYPES` | voir code | Paramètres des serveurs créés (`internal/driver/hetzner.go`) |
 | `DATA_DIR` | fixé | `/data`, volume `autoscale-data` |
@@ -87,6 +89,11 @@ Pour revenir à zéro temporaire, fixez `FORGE_PERMANENT_RUNNER_GUARANTEED=true`
 1. Laisser tourner en `observe`, vérifier les décisions dans l'interface et les logs.
 2. Éditer `RUN_MODE=live` dans `autoscale.env`.
 3. `docker compose up -d autoscale` (recrée le conteneur avec le nouvel env).
+
+## Changer de fournisseur
+
+1. Changer `PROVIDER` et recréer le conteneur. Garder le jeton de l’ancien fournisseur tant qu’il lui reste un runner actif, sinon l’application refuse de démarrer.
+2. Dans l’interface, enregistrer la fenêtre ou les réglages avec une machine du nouveau fournisseur. D’ici là, aucun runner n’est créé automatiquement.
 
 ## Mise à jour
 

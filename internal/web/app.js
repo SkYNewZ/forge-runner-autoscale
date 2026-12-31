@@ -38,6 +38,13 @@ const states = {
   deleting: "Suppression",
   past: "Retiré",
 };
+const providers = { hetzner: "Hetzner", upcloud: "UpCloud" };
+const providerName = (p) => providers[p] || p;
+const kind = (type) =>
+  type
+    .toUpperCase()
+    .replace(/-(\d+)XCPU-(\d+)GB$/, " $1 vCPU · $2 Go")
+    .replace(/^STARTER /, "");
 const hour = 3600000;
 let state,
   filter = "all",
@@ -169,11 +176,12 @@ function render(s) {
   text("to", w.ID ? stamp(end) : "");
   text("capacity", active.length + " / " + w.Limit);
   text("budget", money(w.Budget));
-  text("kind", w.Type.toUpperCase());
+  text("provider", "Machine · " + providerName(s.Provider));
+  text("kind", kind(w.Type));
   text("edit", open ? "Modifier la fenêtre" : "Ouvrir une fenêtre");
   $("stop").hidden = !open && !active.length;
   document.querySelector("[data-action=add]").disabled =
-    s.Mode === "observe" || !!s.Warning || !s.Prices;
+    s.Mode === "observe" || !!s.Warning || !Object.keys(s.Prices || {}).length;
   workload(s);
   $("events").innerHTML =
     (s.Events || [])
@@ -259,7 +267,9 @@ function ledger() {
             "<tr><td>" +
             esc(r.Name) +
             '<span class="meta">' +
-            esc(r.Type.toUpperCase()) +
+            esc(providerName(r.Provider)) +
+            " · " +
+            esc(kind(r.Type)) +
             (r.Window
               ? " · Fenêtre"
               : " · Manuel" +
@@ -411,22 +421,31 @@ function show(button) {
     '" value="' +
     v +
     '"></label>';
-  const machine =
-    '<label class="wide">Machine<select name="Type" required>' +
-    Object.entries(state.Prices || {})
+  const option = (value, label, selected) =>
+    '<option value="' +
+    esc(value) +
+    '"' +
+    (selected ? " selected" : "") +
+    ">" +
+    esc(label) +
+    "</option>";
+  const machines = (provider) =>
+    Object.entries(state.Prices[provider] || {})
       .sort((a, b) => a[1] - b[1])
-      .map(
-        ([k, v]) =>
-          '<option value="' +
-          esc(k) +
-          '" ' +
-          (k === w.Type ? "selected" : "") +
-          ">" +
-          esc(k.toUpperCase()) +
-          " · " +
-          money(v, 6) +
-          " / h</option>",
+      .map(([k, v]) =>
+        option(k, kind(k) + " · " + money(v, 4) + " / h", k === w.Type),
       )
+      .join("");
+  const machine =
+    '<label class="wide">Machine' +
+    (add ? "" : " · " + providerName(state.Provider)) +
+    '<select name="Type" required>' +
+    machines(state.Provider) +
+    "</select></label>";
+  const provider =
+    '<label class="wide">Fournisseur<select name="Provider" required>' +
+    Object.keys(state.Prices)
+      .map((p) => option(p, providerName(p), p === state.Provider))
       .join("") +
     "</select></label>";
   $("fields").innerHTML = retire
@@ -436,7 +455,8 @@ function show(button) {
         : "La fenêtre sera fermée et tous les runners gérés seront retirés.") +
       " Les jobs en cours iront à leur terme.</p>"
     : add
-      ? machine +
+      ? provider +
+        machine +
         field("Minutes", "Durée", 2, 1, 24) +
         '<label>Unité<select id="unit"><option value="60">Heures</option><option value="1">Minutes</option></select></label>' +
         '<p id="quote" aria-live="polite"></p><p>Hors budget de la fenêtre. Chaque heure entamée est facturée, y compris pendant le retrait et la fin du job en cours.</p>'
@@ -467,7 +487,7 @@ function show(button) {
       const unit = Number($("unit").value);
       fields.Minutes.max = 1440 / unit;
       const minutes = fields.Minutes.valueAsNumber * unit;
-      const rate = state.Prices[fields.Type.value];
+      const rate = state.Prices[fields.Provider.value][fields.Type.value];
       text(
         "quote",
         fields.Minutes.validity.valid
@@ -478,6 +498,10 @@ function show(button) {
               " pour la durée choisie."
           : "Choisissez une durée de 1 min à 24 h.",
       );
+    };
+    fields.Provider.onchange = () => {
+      fields.Type.innerHTML = machines(fields.Provider.value);
+      quote();
     };
     fields.Minutes.oninput = fields.Type.onchange = $("unit").onchange = quote;
     quote();
@@ -518,13 +542,13 @@ $("form").onsubmit = async (ev) => {
     c[k] =
       k === "End"
         ? date(v).toISOString()
-        : k === "Type"
+        : ["Type", "Provider"].includes(k)
           ? v
           : ["Budget", "MaxRate"].includes(k)
             ? Math.round(v * 1e6)
             : Number(v);
   if (action === "add") {
-    c.Quote = state.Prices[c.Type];
+    c.Quote = state.Prices[c.Provider][c.Type];
     c.Minutes *= Number($("unit").value);
   }
   submitting = true;

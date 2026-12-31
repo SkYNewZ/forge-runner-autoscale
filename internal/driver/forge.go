@@ -87,49 +87,58 @@ func forgeClient() *http.Client {
 	}
 }
 
-// call sends body as JSON when not nil and decodes a 2xx answer into out when not nil.
 func (f *forge) call(ctx context.Context, method, path string, body, out any) error {
+	token := ""
+	if strings.HasPrefix(path, automationPath+"/") {
+		token = f.token
+	}
+	_, err := callJSON(ctx, f.client, "forge", f.base, token, method, path, body, out)
+	return err
+}
+
+// callJSON sends body as JSON when not nil and decodes a 2xx answer into out when not nil.
+// A refused answer is returned but kept out of the error: it could echo a secret.
+func callJSON(ctx context.Context, client *http.Client, service, base, token, method, path string, body, out any) ([]byte, error) {
 	var in io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		in = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, f.base+path, in)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, in)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if strings.HasPrefix(path, automationPath+"/") {
-		req.Header.Set("Authorization", "Bearer "+f.token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := f.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("forge %s %s: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s %s: %w", service, method, path, err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return fmt.Errorf("forge %s %s: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s %s: %w", service, method, path, err)
 	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("forge %s %s: %w", method, path, errNotFound)
+		return nil, fmt.Errorf("%s %s %s: %w", service, method, path, errNotFound)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
-		// The answer body is left out: an invitation error could echo a secret.
-		return fmt.Errorf("forge %s %s: status %d", method, path, resp.StatusCode)
+		return data, fmt.Errorf("%s %s %s: status %d", service, method, path, resp.StatusCode)
 	case out == nil:
-		return nil
+		return nil, nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("forge %s %s: bad JSON: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s %s: bad JSON: %w", service, method, path, err)
 	}
-	return nil
+	return nil, nil
 }
 
 func (l Load) waiting() (count, age int, err error) {

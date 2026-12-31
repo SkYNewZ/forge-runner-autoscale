@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -44,6 +45,7 @@ func (p Phase) Valid() bool {
 
 type Lease struct {
 	driver.Machine
+	Provider                             string
 	Window                               string
 	Phase                                Phase
 	Rate                                 int64
@@ -52,8 +54,18 @@ type Lease struct {
 	Registered, Period                   bool
 	RunnerID                             int64
 }
+
+// period is the cost period key on the forge. Hetzner keeps the prefix of the periods already recorded.
+func (r Lease) period() string {
+	if r.Provider == "hetzner" {
+		return "hcloud-" + r.ID
+	}
+	return r.Provider + "-" + r.ID
+}
+
 type Receipt struct {
 	Name, Type, Window string
+	Provider           string
 	Created, Ended     time.Time
 	Cost               int64
 }
@@ -132,6 +144,13 @@ func load(path string) (State, error) {
 	var s State
 	if err = json.Unmarshal(b, &s); err != nil {
 		return State{}, err
+	}
+	// Leases saved before UpCloud was added name no provider.
+	for i := range s.Active {
+		s.Active[i].Provider = cmp.Or(s.Active[i].Provider, "hetzner")
+	}
+	for i := range s.History {
+		s.History[i].Provider = cmp.Or(s.History[i].Provider, "hetzner")
 	}
 	for _, r := range s.Active {
 		if !r.Phase.Valid() || !driver.ManagedName(r.Name) || r.Rate <= 0 {

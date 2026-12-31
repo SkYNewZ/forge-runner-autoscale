@@ -22,7 +22,8 @@ func Example(t time.Time) *Engine {
 		panic(err)
 	}
 	d := &driver.Demo{FinishOnDrain: true, Waiting: driver.Queue{Count: 3, OldestSeconds: 132, Stats: &stats}}
-	e, _ := New("demo", "", d, d, nil)
+	up := &driver.Demo{Forge: d, Rates: map[string]int64{"STARTER-2xCPU-16GB": 42857, "STARTER-4xCPU-16GB": 50000}}
+	e, _ := New("demo", "", "hetzner", map[string]driver.Cloud{"hetzner": d, "upcloud": up}, d, nil)
 	e.Window.ID = "sample"
 	e.Window.Start = t.Add(-4 * time.Hour)
 	e.Window.End = t.Add(6 * time.Hour)
@@ -35,8 +36,8 @@ func Example(t time.Time) *Engine {
 		if i == 0 {
 			d.Jobs[i].State = "busy"
 		}
-		e.Active = append(e.Active, Lease{Machine: m, Window: "sample", Rate: 114500, Phase: Starting, Deadline: e.Window.End})
+		e.Active = append(e.Active, Lease{Machine: m, Provider: "hetzner", Window: "sample", Rate: 114500, Phase: Starting, Deadline: e.Window.End})
 	}
-	e.History = []Receipt{{"fra-c941ff92ee67403a", "cpx32", "sample", t.Add(-225 * time.Minute), t.Add(-111 * time.Minute), 130000}, {"fra-2587c1ed3e063f27", "cpx42", "previous", t.Add(-20 * time.Hour), t.Add(-13 * time.Hour), 801500}}
+	e.History = []Receipt{{"fra-c941ff92ee67403a", "cpx32", "sample", "hetzner", t.Add(-225 * time.Minute), t.Add(-111 * time.Minute), 130000}, {"fra-2587c1ed3e063f27", "cpx42", "previous", "hetzner", t.Add(-20 * time.Hour), t.Add(-13 * time.Hour), 801500}}
 	return e
 }

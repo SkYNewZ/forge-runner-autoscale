@@ -10,8 +10,8 @@ import (
 )
 
 type Command struct {
-	Action, Name string
-	Minutes      int
+	Action, Name, Provider string
+	Minutes                int
 	Settings
 	End      time.Time
 	Revision uint64
@@ -27,7 +27,7 @@ func (e *Engine) Apply(ctx context.Context, t time.Time, c Command) error {
 	previous.Active = slices.Clone(e.Active)
 	switch c.Action {
 	case "window", "settings":
-		if c.Budget < 10000 || c.Budget > 1000000000 || c.MaxRate < 1000 || c.MaxRate > 10000000 || c.Limit < 1 || c.Limit > 10 || c.Limit < len(e.Active) || c.Wait < 1 || c.Wait > 120 || c.Cooldown < 1 || c.Cooldown > 120 || c.Idle < 1 || c.Idle > 180 || e.Prices[c.Type] <= 0 {
+		if c.Budget < 10000 || c.Budget > 1000000000 || c.MaxRate < 1000 || c.MaxRate > 10000000 || c.Limit < 1 || c.Limit > 10 || c.Limit < len(e.Active) || c.Wait < 1 || c.Wait > 120 || c.Cooldown < 1 || c.Cooldown > 120 || c.Idle < 1 || c.Idle > 180 || e.Prices[e.Provider][c.Type] <= 0 {
 			return errors.New("Vérifiez les limites et le type de machine.")
 		}
 		w := e.Window
@@ -94,16 +94,20 @@ func (e *Engine) Apply(ctx context.Context, t time.Time, c Command) error {
 		if e.Warning != "" || e.Mode == "observe" {
 			return errors.New("Création indisponible.")
 		}
-		prices, err := e.cloud.Prices(ctx)
+		cloud := e.clouds[c.Provider]
+		if cloud == nil {
+			return errors.New("Choisissez un fournisseur configuré.")
+		}
+		prices, err := cloud.Prices(ctx)
 		if err != nil || prices[c.Type] != c.Quote || c.Quote <= 0 {
 			return errors.New("Tarif à actualiser.")
 		}
-		e.Prices = prices
+		e.Prices[c.Provider] = prices
 		if err = e.allow(t, c.Quote, true); err != nil {
 			return err
 		}
 		e.Revision++
-		if err = e.launch(ctx, c.Type, time.Duration(c.Minutes)*time.Minute); err != nil {
+		if err = e.launch(ctx, c.Provider, c.Type, time.Duration(c.Minutes)*time.Minute); err != nil {
 			slog.Error("launch", "error", err)
 			return errors.New("Ajout non confirmé. Vérifiez la liste avant de réessayer.")
 		}
