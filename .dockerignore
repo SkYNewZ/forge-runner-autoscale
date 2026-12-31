@@ -1,0 +1,15 @@
+.git
+.github
+.claude
+**/.env
+**/*.env
+deploy
+bin
+dist
+.taste-skill
+docs
+.impeccable
+data
+bootstrap.sh
+
+.local

@@ -1,0 +1,12 @@
+.taste-skill/
+.impeccable/
+.env
+*.env
+*.json.tmp
+/data/
+/autoscale
+*.log
+.DS_Store
+bootstrap.sh
+
+.local/

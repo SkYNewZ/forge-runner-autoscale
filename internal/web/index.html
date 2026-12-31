@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Forge Runner Autoscale</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/font.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" width="35" height="35" aria-hidden="true">
+            <path fill="#086956" d="M1 28 15 4h8L9 28zm11 0L25 6l4 7-9 15z" />
+            <path fill="#e37844" d="m23 28 7-12 6 12z" /></svg
+          >Forge <span>Runner Autoscale</span>
+        </div>
+        <div class="sync" id="sync">Connexion…</div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="top">
+        <h1>Vue d’ensemble</h1>
+        <button class="primary" data-action="add">
+          <span aria-hidden="true">＋</span> Ajouter un runner
+        </button>
+      </div>
+      <div id="alerts" role="status"></div>
+      <section class="workload" aria-label="Activité de la CI">
+        <div>
+          <h2>File d’attente</h2>
+          <dl>
+            <div>
+              <dt>Jobs en attente</dt>
+              <dd id="queued">—</dd>
+            </div>
+            <div>
+              <dt>Attente la plus longue</dt>
+              <dd id="oldest">—</dd>
+            </div>
+          </dl>
+          <p id="queue"></p>
+        </div>
+        <div>
+          <h2>Exécution des jobs</h2>
+          <dl>
+            <div>
+              <dt>En cours</dt>
+              <dd id="running">—</dd>
+            </div>
+            <div>
+              <dt>Durée médiane</dt>
+              <dd id="median">—</dd>
+            </div>
+            <div>
+              <dt>90ᵉ percentile</dt>
+              <dd id="p90">—</dd>
+            </div>
+          </dl>
+          <p id="sample"></p>
+        </div>
+        <details id="queuedDetails" hidden>
+          <summary id="queuedSummary"></summary>
+          <ul id="queuedList"></ul>
+        </details>
+      </section>
+      <div class="overview">
+        <section class="window">
+          <svg
+            class="sky"
+            viewBox="0 0 460 180"
+            preserveAspectRatio="xMaxYMin slice"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="dusk" x2="0" y2="1">
+                <stop stop-color="#103f40" />
+                <stop offset="1" stop-color="#427b70" />
+              </linearGradient>
+              <radialGradient id="aura">
+                <stop stop-color="#fac28b" stop-opacity=".55" />
+                <stop offset="1" stop-color="#ffdca8" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+            <path fill="url(#dusk)" d="M0 0h460v180H0z" />
+            <circle cx="372" cy="86" r="115" fill="url(#aura)" />
+            <g fill="#e2f1d8">
+              <circle cx="254" cy="27" r="1.2" />
+              <circle cx="303" cy="54" r="1" />
+              <circle cx="350" cy="24" r=".9" />
+              <circle cx="419" cy="39" r="1" />
+              <path d="m283 19 1 4 4 1-4 1-1 4-1-4-4-1 4-1z" />
+            </g>
+            <circle fill="#ffd7a3" cx="372" cy="86" r="27" />
+            <path
+              fill="#679684"
+              d="m190 148 79-43 22-4 13-7 12 3 19-9 25 6 17-2 15-6 28-5 40-28v127H190z"
+            />
+            <path
+              fill="#39756b"
+              d="m100 154 93-20 48-23 23 3 28-8 43 12 33-11 38-9 31-20 23 1v101H100z"
+            />
+            <path
+              fill="#1e5552"
+              d="m0 112 83-6 43 14 66 8 52-5 36 6 58-9 18 2 44-16 60-7v81H0z"
+            />
+            <path
+              fill="#103f40"
+              d="m0 108 74 9 44 14 87-2 62 12 36-4 29 1 63-14 40-5 25-8v69H0z"
+            />
+          </svg>
+          <div class="label" id="status">Fenêtre</div>
+          <h2 id="until">—</h2>
+          <p id="remaining"></p>
+          <div class="timeline"><div id="progress"></div></div>
+          <div class="ends"><span id="from"></span><span id="to"></span></div>
+          <div class="split">
+            <div><small>Capacité</small><strong id="capacity"></strong></div>
+            <div><small>Budget</small><strong id="budget"></strong></div>
+            <div><small>Machine</small><strong id="kind"></strong></div>
+          </div>
+          <div class="buttons">
+            <button data-action="window" id="edit">Ouvrir une fenêtre</button
+            ><button data-action="stop" id="stop">Arrêter</button>
+          </div>
+        </section>
+        <section class="cost">
+          <div class="row">
+            <h2>Coût estimé</h2>
+            <select id="scope" aria-label="Période des coûts">
+              <option value="window">Cette fenêtre</option>
+              <option value="day">Dernières 24 h</option>
+              <option value="month">Ce mois</option>
+              <option value="all">Tout l’historique</option>
+            </select>
+          </div>
+          <div class="amount">
+            <strong id="total">—</strong><span id="rate"></span>
+          </div>
+          <div id="chart"></div>
+          <div class="row foot">
+            <span id="chartnote"></span
+            ><button class="link" data-action="settings">Réglages</button>
+          </div>
+        </section>
+      </div>
+      <div class="ledger">
+        <div class="row">
+          <h2>Runners</h2>
+        </div>
+        <div class="row filters">
+          <div role="group" aria-label="Filtrer les runners" id="filters">
+            <button data-filter="all" aria-pressed="true">Tous</button
+            ><button data-filter="active">Actifs</button
+            ><button data-filter="past">Retirés</button>
+          </div>
+          <span id="range"></span>
+        </div>
+        <div id="list"></div>
+        <button hidden id="more" class="link">Afficher la suite</button>
+      </div>
+      <details id="activity">
+        <summary>Journal d’activité</summary>
+        <div id="events"></div>
+      </details>
+      <footer>
+        Estimations TTC par heure entamée, IPv4 comprise. La facture du
+        fournisseur fait foi.
+      </footer>
+    </main>
+    <dialog id="dialog" aria-labelledby="title">
+      <form id="form">
+        <div class="row">
+          <h2 id="title"></h2>
+          <button type="button" class="close" aria-label="Fermer">×</button>
+        </div>
+        <div id="fields"></div>
+        <p id="error" role="alert"></p>
+        <div class="row">
+          <button type="button" class="cancel">Annuler</button
+          ><button class="primary" id="confirm">Enregistrer</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
