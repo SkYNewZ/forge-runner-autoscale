@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 type seen struct{ method, path, auth, body string }
@@ -84,7 +86,7 @@ func TestLoadForgeFailsClosed(t *testing.T) {
 func TestQueue(t *testing.T) {
 	f, got := fakeForge(t, map[string]string{"GET /_runner/automation/queue": `200 {"jobs":3,"oldestSeconds":120}`})
 	q, err := f.Queue(context.Background())
-	if err != nil || q != (Queue{3, 120}) {
+	if err != nil || q != (Queue{Count: 3, OldestSeconds: 120}) {
 		t.Fatalf("queue %+v %v", q, err)
 	}
 	if (*got)[0].auth != "Bearer secret-token" {
@@ -99,6 +101,49 @@ func TestQueue(t *testing.T) {
 		if _, err := f.Queue(context.Background()); err == nil {
 			t.Errorf("%s accepted", body)
 		}
+	}
+}
+
+func TestQueueStats(t *testing.T) {
+	const day = `"running":1,"last24Hours":{"completed":3,"waitSeconds":{"median":20,"max":300},"runSeconds":{"median":100,"p90":900}}`
+	const empty = `"running":0,"last24Hours":{"completed":0,"waitSeconds":{"median":null,"max":null},"runSeconds":{"median":null,"p90":null}}`
+	const mac = `"os":"macos","jobs":2,"oldestSeconds":600,` + day
+	const linux = `"os":"linux","jobs":1,"oldestSeconds":30,` + day
+	read := func(body string) (Queue, error) {
+		f, _ := fakeForge(t, map[string]string{"GET /_runner/automation/queue": "200 " + body})
+		return f.Queue(t.Context())
+	}
+	q, err := read(`{"jobs":3,"oldestSeconds":600,` + day + `,"byOs":[{` + linux + `},{` + mac + `}],"byLabels":[{"labels":["arm64","macos"],` + mac + `},{"labels":["ubuntu-latest"],` + linux + `}]}`)
+	require.NoError(t, err)
+	require.Equal(t, 1, q.Count)
+	require.Equal(t, 30, q.OldestSeconds)
+	s := q.Stats
+	require.Equal(t, 3, *s.Jobs)
+	require.Equal(t, 1, s.Running)
+	require.Equal(t, 3, s.Last24Hours.Completed)
+	require.Equal(t, 20, *s.Last24Hours.WaitSeconds.Median)
+	require.Equal(t, 300, *s.Last24Hours.WaitSeconds.Max)
+	require.Equal(t, 100, *s.Last24Hours.RunSeconds.Median)
+	require.Equal(t, 900, *s.Last24Hours.RunSeconds.P90)
+	require.Equal(t, []string{"arm64", "macos"}, s.ByLabels[0].Labels)
+
+	q, err = read(`{"jobs":2,"oldestSeconds":600,` + day + `,"byOs":[{` + mac + `}],"byLabels":[{"labels":["macos"],` + mac + `}]}`)
+	require.NoError(t, err)
+	require.Zero(t, q.Count, "a macOS queue must not start a Linux server")
+
+	q, err = read(`{"jobs":0,"oldestSeconds":null,` + empty + `,"byOs":[],"byLabels":[]}`)
+	require.NoError(t, err)
+	require.Zero(t, q.Count)
+	require.Nil(t, q.Stats.Last24Hours.WaitSeconds.Median)
+
+	for name, body := range map[string]string{
+		"lost group":        `{"jobs":3,"oldestSeconds":600,` + day + `,"byOs":[{` + mac + `}],"byLabels":[{"labels":["macos"],` + mac + `}]}`,
+		"no groups":         `{"jobs":3,"oldestSeconds":600,` + day + `}`,
+		"group without age": `{"jobs":1,"oldestSeconds":30,` + day + `,"byOs":[{"os":"linux","jobs":1,"oldestSeconds":null,` + day + `}],"byLabels":[{"labels":["linux"],` + linux + `}]}`,
+		"group without day": `{"jobs":1,"oldestSeconds":30,` + day + `,"byOs":[{"os":"linux","jobs":1,"oldestSeconds":30}],"byLabels":[{"labels":["linux"],` + linux + `}]}`,
+	} {
+		_, err := read(body)
+		require.Error(t, err, name)
 	}
 }
 

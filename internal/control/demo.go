@@ -2,14 +2,27 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"forge-runner-autoscale/internal/driver"
 	"time"
 )
 
+const sample = `{"jobs":4,"oldestSeconds":340,"running":2,
+"last24Hours":{"completed":64,"waitSeconds":{"median":18,"max":412},"runSeconds":{"median":43,"p90":154}},
+"byOs":[
+{"os":"linux","jobs":3,"oldestSeconds":132,"running":2,"last24Hours":{"completed":61,"waitSeconds":{"median":16,"max":305},"runSeconds":{"median":42,"p90":131}}},
+{"os":"macos","jobs":1,"oldestSeconds":340,"running":0,"last24Hours":{"completed":3,"waitSeconds":{"median":95,"max":412},"runSeconds":{"median":310,"p90":480}}}],
+"byLabels":[
+{"labels":["arm64","macos"],"os":"macos","jobs":1,"oldestSeconds":340,"running":0,"last24Hours":{"completed":3,"waitSeconds":{"median":95,"max":412},"runSeconds":{"median":310,"p90":480}}},
+{"labels":["ubuntu-latest"],"os":"linux","jobs":3,"oldestSeconds":132,"running":2,"last24Hours":{"completed":61,"waitSeconds":{"median":16,"max":305},"runSeconds":{"median":42,"p90":131}}}]}`
+
 func Example(t time.Time) *Engine {
-	d := &driver.Demo{FinishOnDrain: true, Waiting: driver.Queue{Count: 3, OldestSeconds: 132}}
+	var stats driver.Stats
+	if err := json.Unmarshal([]byte(sample), &stats); err != nil {
+		panic(err)
+	}
+	d := &driver.Demo{FinishOnDrain: true, Waiting: driver.Queue{Count: 3, OldestSeconds: 132, Stats: &stats}}
 	e, _ := New("demo", "", d, d, nil)
-	e.Activity = &driver.Activity{Repos: []string{"demo/api", "demo/web"}, Queued: []driver.Job{{Repo: "demo/api", Name: "Tests Go"}, {Repo: "demo/web", Name: "Interface"}, {Repo: "demo/web", Name: "Lint"}}, Running: 2, Completed: 64, MedianSeconds: 43, P90Seconds: 154, Updated: t}
 	e.Window.ID = "sample"
 	e.Window.Start = t.Add(-4 * time.Hour)
 	e.Window.End = t.Add(6 * time.Hour)

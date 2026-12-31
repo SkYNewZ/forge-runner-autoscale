@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,6 @@ var (
 
 type forge struct {
 	base, host, registry, token string
-	actionsToken                string
 	permanent                   bool
 	bootstrap                   []byte
 	client                      *http.Client
@@ -103,8 +103,6 @@ func (f *forge) call(ctx context.Context, method, path string, body, out any) er
 	}
 	if strings.HasPrefix(path, automationPath+"/") {
 		req.Header.Set("Authorization", "Bearer "+f.token)
-	} else if strings.HasPrefix(path, "/api/v3/repos/") && f.actionsToken != "" {
-		req.Header.Set("Authorization", "Bearer "+f.actionsToken)
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -134,25 +132,57 @@ func (f *forge) call(ctx context.Context, method, path string, body, out any) er
 	return nil
 }
 
-func (f *forge) Queue(ctx context.Context) (Queue, error) {
-	var r struct {
-		Jobs          *int
-		OldestSeconds json.RawMessage
+func (l Load) waiting() (count, age int, err error) {
+	if l.Jobs == nil || *l.Jobs < 0 {
+		return 0, 0, errors.New("forge queue: invalid jobs")
 	}
-	if err := f.call(ctx, http.MethodGet, automationPath+"/queue", nil, &r); err != nil {
+	if *l.Jobs == 0 && string(l.OldestSeconds) == "null" {
+		return 0, 0, nil
+	}
+	if *l.Jobs == 0 || string(l.OldestSeconds) == "null" || json.Unmarshal(l.OldestSeconds, &age) != nil || age < 0 {
+		return 0, 0, errors.New("forge queue: invalid oldestSeconds")
+	}
+	return *l.Jobs, age, nil
+}
+
+func (f *forge) Queue(ctx context.Context) (Queue, error) {
+	var s Stats
+	if err := f.call(ctx, http.MethodGet, automationPath+"/queue", nil, &s); err != nil {
 		return Queue{}, err
 	}
-	if r.Jobs == nil || *r.Jobs < 0 {
-		return Queue{}, errors.New("forge queue: invalid jobs")
+	total, age, err := s.waiting()
+	if err != nil {
+		return Queue{}, err
 	}
-	if *r.Jobs == 0 && string(r.OldestSeconds) == "null" {
-		return Queue{}, nil
+	// Forge v0.12 and older send only the two totals.
+	if s.Last24Hours == nil && s.ByOS == nil && s.ByLabels == nil {
+		return Queue{Count: total, OldestSeconds: age}, nil
 	}
-	var age int
-	if *r.Jobs == 0 || string(r.OldestSeconds) == "null" || json.Unmarshal(r.OldestSeconds, &age) != nil || age < 0 {
-		return Queue{}, errors.New("forge queue: invalid oldestSeconds")
+	if s.Last24Hours == nil || s.ByOS == nil || s.ByLabels == nil {
+		return Queue{}, errors.New("forge queue: incomplete statistics")
 	}
-	return Queue{Count: *r.Jobs, OldestSeconds: age}, nil
+	for _, groups := range [][]Load{s.ByOS, s.ByLabels} {
+		sum := 0
+		for _, g := range groups {
+			count, _, err := g.waiting()
+			if err != nil {
+				return Queue{}, err
+			}
+			if g.OS == "" || g.Last24Hours == nil {
+				return Queue{}, errors.New("forge queue: incomplete group")
+			}
+			sum += count
+		}
+		// A lost group would otherwise read as an empty queue.
+		if sum != total {
+			return Queue{}, errors.New("forge queue: groups do not add up to jobs")
+		}
+	}
+	q := Queue{Stats: &s}
+	if i := slices.IndexFunc(s.ByOS, func(g Load) bool { return g.OS == "linux" }); i >= 0 {
+		q.Count, q.OldestSeconds, err = s.ByOS[i].waiting()
+	}
+	return q, err
 }
 
 func (f *forge) Runners(ctx context.Context) ([]Runner, error) {

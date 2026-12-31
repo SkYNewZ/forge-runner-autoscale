@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -20,7 +21,30 @@ type Runner struct {
 	Name, State string
 	Maintenance bool
 }
-type Queue struct{ Count, OldestSeconds int }
+
+// OldestSeconds stays raw to tell a missing field from the null of an empty queue.
+type Load struct {
+	OS            string
+	Labels        []string
+	Jobs          *int
+	OldestSeconds json.RawMessage
+	Running       int
+	Last24Hours   *struct {
+		Completed   int
+		WaitSeconds struct{ Median, Max *int }
+		RunSeconds  struct{ Median, P90 *int }
+	}
+}
+type Stats struct {
+	Load
+	ByOS, ByLabels []Load
+}
+
+// Count and OldestSeconds drive scaling: Linux jobs only, or every job when the forge sends no Stats.
+type Queue struct {
+	Count, OldestSeconds int
+	Stats                *Stats
+}
 type Forge interface {
 	Queue(context.Context) (Queue, error)
 	Runners(context.Context) ([]Runner, error)

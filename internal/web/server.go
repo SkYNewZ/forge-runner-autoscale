@@ -4,9 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"forge-runner-autoscale/internal/driver"
 	"io"
-	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -71,22 +69,4 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(s.engine.View)
-}
-
-func (s *Server) PollActions(a *driver.Actions) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		activity, err := a.Snapshot(ctx)
-		cancel()
-		if err != nil {
-			slog.Warn("actions statistics unavailable", "error", err)
-			activity = driver.Activity{Failed: true}
-		}
-		s.mu.Lock()
-		s.engine.Activity = &activity
-		s.mu.Unlock()
-		<-ticker.C
-	}
 }

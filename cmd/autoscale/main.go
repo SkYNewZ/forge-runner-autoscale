@@ -77,15 +77,6 @@ func run() error {
 		}
 	}
 	s := web.New(e, origin, login)
-	if mode != "demo" {
-		actions, err := driver.NewActions(os.Getenv("FORGE_HOST"), os.Getenv("FORGE_ACTIONS_TOKEN"), os.Getenv("FORGE_ACTIONS_REPOS"))
-		if err != nil {
-			return err
-		}
-		if actions != nil {
-			go s.PollActions(actions)
-		}
-	}
 	if err := s.Tick(); err != nil {
 		return err
 	}

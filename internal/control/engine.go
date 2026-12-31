@@ -17,7 +17,6 @@ type View struct {
 	Prices                  map[string]int64
 	Queue                   driver.Queue
 	QueueAt                 time.Time
-	Activity                *driver.Activity
 	Mode, Warning, Decision string
 	Now                     time.Time
 }

@@ -47,9 +47,8 @@ Chemins différents : exporter `AUTOSCALE_ENV_FILE`, `TAILSCALE_ENV_FILE`, `BOOT
 | `ADMIN_LOGIN` | oui | Login tailnet autorisé, comparé à `Tailscale-User-Login` |
 | `FORGE_HOST` | oui | Hôte de la forge (nom seul) |
 | `FORGE_TOKEN` | oui | Jeton API de la forge |
-| `FORGE_ACTIONS_TOKEN`, `FORGE_ACTIONS_REPOS` | non | Jeton distinct en lecture seule sur les dépôts suivis, liste au format `org/api,org/web`. Les deux ensemble. |
 | `FORGE_PERMANENT_RUNNER_GUARANTEED` | non | `false` garde un temporaire facturé. `true` autorise le retrait du dernier temporaire si vous garantissez un permanent inscrit. |
-| File de jobs | automatique | `GET /_runner/automation/queue` |
+| File et statistiques des jobs | automatique | `GET /_runner/automation/queue`, avec `FORGE_TOKEN` |
 | `FORGE_REGISTRY_HOST` | oui | Hôte du registre (nom seul) |
 | `HCLOUD_TOKEN` | oui | Jeton API Hetzner Cloud |
 | `PROVIDER` | non | `hetzner` par défaut |

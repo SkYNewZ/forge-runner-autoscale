@@ -54,58 +54,73 @@ function seconds(value) {
 }
 function workload(s) {
   const q = s.Queue,
-    a = s.Activity;
+    a = q.Stats;
   const available = +date(s.QueueAt) > 0;
-  text("queued", available ? q.Count : "—");
-  text("oldest", available && q.Count ? seconds(q.OldestSeconds) : "—");
+  const all = a || { Jobs: q.Count, OldestSeconds: q.OldestSeconds };
+  const time = (value) => (value == null ? "—" : seconds(value));
+  text("queued", available ? all.Jobs : "—");
+  text("oldest", available && all.Jobs ? seconds(all.OldestSeconds) : "—");
+  text("waited", a ? time(a.Last24Hours.WaitSeconds.Median) : "—");
   text(
     "queue",
     available
-      ? (q.Count ? "Tous labels" : "File vide") +
-          " · " +
-          clock(s.QueueAt) +
+      ? (a
+          ? "Linux : " +
+            q.Count +
+            " en attente" +
+            (q.Count ? " depuis " + seconds(q.OldestSeconds) : "")
+          : "Tous labels") +
           " · Seuil " +
           s.Window.Wait +
-          " min"
+          " min · " +
+          clock(s.QueueAt)
       : "File indisponible",
   );
-  const ready = a && !a.Failed;
-  text("running", ready ? a.Running : "—");
-  text("median", ready && a.Completed ? seconds(a.MedianSeconds) : "—");
-  text("p90", ready && a.Completed ? seconds(a.P90Seconds) : "—");
+  text("running", a ? a.Running : "—");
+  text("median", a ? time(a.Last24Hours.RunSeconds.Median) : "—");
+  text("p90", a ? time(a.Last24Hours.RunSeconds.P90) : "—");
   text(
     "sample",
-    !a
-      ? "Lecture Actions non configurée"
-      : a.Failed
-        ? "Historique Actions indisponible"
-        : a.Completed +
-          " jobs chronométrés · 20 derniers runs par dépôt · " +
-          clock(a.Updated),
+    a
+      ? a.Last24Hours.Completed + " jobs terminés en 24 h · Tous labels"
+      : available
+        ? "Statistiques non fournies par cette version de la forge"
+        : "Statistiques indisponibles",
   );
-  const jobs = ready ? a.Queued || [] : [];
-  $("queuedDetails").hidden = !ready;
-  text(
-    "queuedSummary",
-    "Détail des dépôts suivis (" + jobs.length + " en attente)",
+  const groups = a ? a.ByLabels : [];
+  $("labelDetails").hidden = !groups.length;
+  text("labelSummary", "Détail par labels (" + groups.length + ")");
+  $("labelList").replaceChildren(
+    ...groups.map((g) => {
+      const row = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = (g.Labels || []).join(", ") || "Sans label";
+      const h = g.Last24Hours;
+      row.append(
+        title,
+        [
+          g.Jobs +
+            " en attente" +
+            (g.Jobs ? " depuis " + seconds(g.OldestSeconds) : ""),
+          g.Running + " en cours",
+          h.Completed + " terminés en 24 h",
+          ...(h.Completed
+            ? [
+                "attente médiane " +
+                  time(h.WaitSeconds.Median) +
+                  ", max " +
+                  time(h.WaitSeconds.Max),
+                "durée médiane " +
+                  time(h.RunSeconds.Median) +
+                  ", P90 " +
+                  time(h.RunSeconds.P90),
+              ]
+            : []),
+        ].join(" · "),
+      );
+      return row;
+    }),
   );
-  $("queuedList").replaceChildren();
-  if (!ready) return;
-  for (const repo of a.Repos) {
-    const row = document.createElement("li");
-    const names = jobs.filter((j) => j.Repo === repo).map((j) => j.Name);
-    const title = document.createElement("strong");
-    title.textContent = repo;
-    row.append(
-      title,
-      document.createTextNode(
-        names.length
-          ? names.join(" · ")
-          : "Aucun job en attente dans cet échantillon",
-      ),
-    );
-    $("queuedList").append(row);
-  }
 }
 function render(s) {
   const first = !state;

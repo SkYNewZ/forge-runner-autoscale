@@ -4,7 +4,7 @@
 
 [Try the demo](#try-the-demo) · [Deploy on ARM64](deploy/README.md) · [Forge API](docs/forge.md) · [Hetzner settings](docs/hetzner.md)
 
-![Demo dashboard showing three queued jobs, two active runners, the scaling window and estimated costs](docs/dashboard.png)
+![Demo dashboard showing four queued jobs, two active runners, the scaling window and estimated costs](docs/dashboard.png)
 
 ## Try the demo
 

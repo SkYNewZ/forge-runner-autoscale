@@ -16,7 +16,7 @@
 
 | Method | Path | Body | Expected answer |
 |---|---|---|---|
-| GET | `/queue` | — | `{"jobs": 2, "oldestSeconds": 600}` or `{"jobs": 0, "oldestSeconds": null}` |
+| GET | `/queue` | — | `{"jobs", "oldestSeconds", "running", "last24Hours", "byOs", "byLabels"}`, see [Queue](#queue) |
 | GET | `/runners` | — | `{"runners": [{"id", "name", "state", "maintenance"}], ...}` |
 | POST | `/invitations` | `{"name"}` | `{"command", "missingKey"}` |
 | PATCH | `/runners/{id}` | `{"maintenance": true}` | any 2xx |
@@ -26,9 +26,32 @@
 
 Paths are relative to `/_runner/automation`.
 
+## Queue
+
+One request, with the same `FORGE_TOKEN`, drives scaling and fills the dashboard. The totals and each entry of `byOs` and `byLabels` carry the same fields:
+
+```json
+{
+  "jobs": 2,
+  "oldestSeconds": 600,
+  "running": 1,
+  "last24Hours": {
+    "completed": 3,
+    "waitSeconds": { "median": 20, "max": 300 },
+    "runSeconds": { "median": 100, "p90": 900 }
+  }
+}
+```
+
+- `byOs` entries add `os`. `byLabels` entries add `os` and `labels`.
+- `oldestSeconds` is `null` when no job waits. The medians, `max` and `p90` are `null` when no job completed.
+- **Only the `linux` entry of `byOs` drives scaling.** Jobs for macOS, Windows or an `unknown` system appear in the dashboard and never start a server.
+- The jobs of `byOs`, like those of `byLabels`, must add up to the total. Otherwise the response is rejected.
+- Forge v0.12 and older send `jobs` and `oldestSeconds` alone. The total then drives scaling, all systems included, and the dashboard shows no statistics.
+
 ## Compatibility notes
 
-- The count includes all labels, even macOS jobs. The adapter rejects malformed responses and never interprets them as an empty queue.
+- The adapter rejects malformed queue responses and never interprets them as an empty queue.
 - **`maintenance` in `GET /runners`.** The adapter reads it as a boolean; a forge
   that omits it reports `false`, and `Remove` then refuses every runner (see below).
 - **Runner states.** Removal requires online, idle or offline. Busy and leaving must wait.
@@ -65,11 +88,3 @@ Period ids must match `[A-Za-z0-9._-]{1,128}`.
 
 Any non-2xx answer is an error carrying the method, path and status only: answer bodies are never shown,
 since an invitation error could echo a secret.
-
-## Optional execution statistics
-
-Set both `FORGE_ACTIONS_REPOS` (comma-separated owner/repository names) and `FORGE_ACTIONS_TOKEN` (read-only access to Actions on those repositories). Do not use the automation token or an administrator credential. Without this configuration the global queue remains available.
-
-Every minute a separate worker reads `GET /api/v3/repos/{owner}/{repo}/actions/runs?per_page=20` and the paginated `/{run_id}/jobs` under that route. It gives up after 45 seconds. If any request fails, the whole sample is marked unavailable. No job data is persisted. The queue endpoint alone drives scaling.
-
-The sample counts queued and in-progress jobs and measures completed jobs with valid start and end timestamps. Median uses the midpoint for even samples. P90 uses nearest rank. Durations exclude time spent waiting. Jobs outside the selected repositories or their latest 20 runs can appear in the global queue count without appearing in the detailed list.
